@@ -44,8 +44,8 @@ jobs:
 
       - name: Publish dsh-action-hub
         if: inputs.package == 'both' || inputs.package == 'dsh-action-hub'
-        run: npm publish --workspace dsh-action-hub --access public --provenance ${{ inputs.publish && '' || '--dry-run' }}
+        run: npm publish --workspace dsh-action-hub --access public --provenance --dry-run=${{ !inputs.publish }}
 
       - name: Publish pi-action-hub
         if: inputs.package == 'both' || inputs.package == 'pi-action-hub'
-        run: npm publish --workspace pi-action-hub --access public --provenance ${{ inputs.publish && '' || '--dry-run' }}
+        run: npm publish --workspace pi-action-hub --access public --provenance --dry-run=${{ !inputs.publish }}
