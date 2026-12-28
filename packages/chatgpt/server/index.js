@@ -8,6 +8,7 @@ import { appTool, skillTool } from './catalog.js';
 import { seedAssistant } from './builtin.js';
 import { importCommand } from './imports.js';
 import { createProjects } from './projects.js';
+import { sessionStart } from './session-start.js';
 import { preferenceFields, readPreferences, savePreferences } from './preferences.js';
 
 const pluginRoot = fileURLToPath(new URL('.', import.meta.url));
@@ -136,7 +137,15 @@ function createServer() {
   return server;
 }
 
-if (process.argv.length > 2) {
+if (process.argv[2] === 'session-start') {
+  try {
+    const event = JSON.parse(readFileSync(0, 'utf8'));
+    console.log(JSON.stringify(await sessionStart(store, event, pluginRoot)));
+  } catch {
+    // Discovery is optional. Do not interrupt a turn or expose local errors.
+    console.log('{}');
+  }
+} else if (process.argv.length > 2) {
   // Local shell only. The model-facing MCP tools cannot write to the library.
   try {
     console.log(JSON.stringify(await importCommand(store, process.argv.slice(2))));

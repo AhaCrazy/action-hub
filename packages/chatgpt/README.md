@@ -23,6 +23,7 @@ npm run smoke --workspace chatgpt-action-hub
 `dist/` 是本地市场实际安装的完整插件，包含兼容清单、MCP 配置、离线 UI、打包后的服务和依赖声明。修改源码后重新构建，同步提交产物。
 
 - `server/index.js` 注册 MCP 工具、两个 UI 入口和同一服务下的弹窗资源。
+- `plugin.json` 声明同步 `SessionStart`。审阅信任后，Codex 通过 `server.mjs session-start` 调用 `server/session-start.js`。它用会话 ID 和工作目录复用项目过滤，从只读索引生成首轮清单，无需等待 MCP 启动。可用范围和使用次数仍由 MCP 读取时核对。
 - `server/catalog.js` 调用共享 core。管理页可读取整个共享库，会话面板只返回当前范围内的条目，二者都通过 app 专用工具的 `_meta` 返回数据。模型工具只允许列出可用 Skill、读取其正文和小型文本资源。
 - `server/builtin.js` 合并只读的 `builtin-actions/action-import-assistant/SKILL.md` 和共享元数据。`server/imports.js` 为管理页与本地导入命令提供相同的预览、冲突检查和写入逻辑。可本地运行 `node packages/chatgpt/dist/server.mjs import-preview <绝对路径>` 和 `node packages/chatgpt/dist/server.mjs import-apply <绝对路径> <key>=create-command`。未指定项跳过，覆盖已有内容需显式指定 `<key>=update`。这些命令没有注册为 MCP 工具。
 - `server/projects.js` 和 `server/app-server.js` 查询本机项目元数据，按项目 ID 保存独立范围。`server/preferences.js` 处理本机界面设置。二者都存放在 `$CODEX_HOME/action-hub/` 下。

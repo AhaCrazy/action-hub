@@ -73,9 +73,10 @@ export function parseSkillText(text) {
  * Read and validate one skill directory.
  *
  * @param {string} dir
+ * @param {{ indexOnly?: boolean }} [options] Skip resources and fingerprints for discovery.
  * @returns {Promise<{ dir: string, name: string, description: string, body: string, frontmatter: Record<string, unknown>, files: string[], fingerprint: string, error: string }>}
  */
-export async function readSkillDir(dir) {
+export async function readSkillDir(dir, { indexOnly = false } = {}) {
   const file = path.join(dir, SKILL_FILE);
   let text;
   try {
@@ -96,8 +97,8 @@ export async function readSkillDir(dir) {
   if (doc.body === '') {
     return { dir, name, description, body: doc.body, frontmatter: doc.frontmatter, files: [], fingerprint: '', error: 'SKILL.md 正文为空' };
   }
-  const files = await listFiles(dir);
-  const fingerprint = await fingerprintDir(dir, [SKILL_FILE, ...files]);
+  const files = indexOnly ? [] : await listFiles(dir);
+  const fingerprint = indexOnly ? '' : await fingerprintDir(dir, [SKILL_FILE, ...files]);
   return { dir, name, description, body: doc.body, frontmatter: doc.frontmatter, files, fingerprint, error: '' };
 }
 

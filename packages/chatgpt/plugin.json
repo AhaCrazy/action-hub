@@ -7,6 +7,22 @@
   "homepage": "https://github.com/AhaCrazy/action-hub",
   "license": "MIT",
   "mcpServers": "./.mcp.json",
+  "hooks": {
+    "hooks": {
+      "SessionStart": [
+        {
+          "matcher": "^startup$",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "node -e \"import(require('node:url').pathToFileURL(process.env.PLUGIN_ROOT + '/server.mjs'))\" server.mjs session-start",
+              "timeout": 6
+            }
+          ]
+        }
+      ]
+    }
+  },
   "interface": {
     "displayName": "Action Hub",
     "shortDescription": "管理共享 Action 库，插入草稿，按项目发现 Skill。",

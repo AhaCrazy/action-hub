@@ -483,8 +483,8 @@ export function createStore(options = {}) {
     return state;
   }
 
-  async function readLibrary() {
-    await ensureDataDir(dataDir);
+  async function readLibrary(indexState) {
+    if (!indexState) await ensureDataDir(dataDir);
     let entries;
     try {
       entries = await fs.readdir(path.join(dataDir, LIBRARY_DIR), { withFileTypes: true });
@@ -495,7 +495,8 @@ export function createStore(options = {}) {
     const invalid = [];
     for (const dirent of entries) {
       if (!dirent.isDirectory() || dirent.name.startsWith('.')) continue;
-      const skill = await readSkillDir(path.join(dataDir, LIBRARY_DIR, dirent.name));
+      if (indexState && mergeEntry(indexState, dirent.name).mode !== 'skill') continue;
+      const skill = await readSkillDir(path.join(dataDir, LIBRARY_DIR, dirent.name), { indexOnly: !!indexState });
       if (skill.error !== '') {
         if (skill.error !== '缺少 SKILL.md') invalid.push({ dir: skill.dir, name: skill.name, error: skill.error });
         continue;
@@ -603,6 +604,16 @@ export function createStore(options = {}) {
       const keep = Array.isArray(options?.keep) ? options.keep : [];
       const { state, actions, invalid } = await mergeSkills(keep, options?.prune === true);
       return { version: STORE_VERSION, actions, state, invalid };
+    },
+    // Session discovery must not initialize/migrate the library or scan bundled resources.
+    async readSkillIndex() {
+      const { state } = await readStateFile(dataDir);
+      const { skills } = await readLibrary(state);
+      const actions = skills.map(({ name, description }) => {
+        const { mode, groups, pinned } = mergeEntry(state, name);
+        return { id: name, name, description, mode, groups, pinned, builtin: false };
+      });
+      return { state, actions };
     },
     async readState() {
       return readState();

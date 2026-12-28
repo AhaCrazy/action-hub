@@ -24,6 +24,7 @@ const assistant = 'action-import-assistant';
 
 // The loopback Responses endpoint requests one tool call and captures its output.
 let modelTools;
+let startupContext;
 let output;
 let sequence = 0;
 const provider = createServer(async (req, res) => {
@@ -35,6 +36,8 @@ const provider = createServer(async (req, res) => {
   const id = 'probe' + (++sequence);
   let item;
   if (sequence === 1) {
+    startupContext = input.filter(item => item.role === 'developer')
+      .flatMap(item => item.content).find(part => part.text?.includes('Action Hub skills available'))?.text;
     modelTools = namespace?.tools.map(tool => tool.name).sort();
     item = { type: 'function_call', namespace: namespace?.name, name: 'action_hub_list_skills', arguments: '{}', call_id: id };
   } else {
@@ -80,13 +83,22 @@ async function check(child) {
   assert.equal(await fs.realpath(init.codexHome), await fs.realpath(codexHome), 'Expected isolated CODEX_HOME');
   await request('plugin/list', { cwds: [cwd], marketplaceKinds: ['local'] });
   await request('plugin/install', { marketplacePath: path.join(home, marketplace), pluginName: server });
+  // Trust only this fixture's installed hook in the disposable CODEX_HOME.
+  const { data: [inventory] } = await request('hooks/list', { cwds: [cwd] });
+  const hook = inventory.hooks.find(h => h.pluginId === 'action-hub@action-hub-local' && h.eventName === 'sessionStart');
+  assert.ok(hook, 'Missing Action Hub SessionStart');
+  assert.equal(hook.matcher, '^startup$');
+  const [commandHash, contentHash] = hook.currentHash.split('/');
+  assert.ok(commandHash && contentHash);
+  await fs.appendFile(path.join(codexHome, 'config.toml'), '\n[hooks.state.' + JSON.stringify(hook.key)
+    + ']\ntrusted_hash = ' + JSON.stringify(commandHash) + '\ntrusted_content_hash = ' + JSON.stringify(contentHash) + '\n');
   const projects = [];
   for (const name of ['alpha', 'beta']) {
     const dir = path.join(cwd, name);
     await fs.mkdir(dir);
     const { project } = await request('project/create', { name, roots: [{ path: dir }], idempotencyKey: name });
     projects.push(project);
-    await store.create({ name, mode: 'skill', description: name, prompt: name });
+    await store.create({ name, mode: 'skill', description: name, prompt: 'Body of ' + name });
     await writeProjectScope(path.join(codexHome, 'action-hub', 'projects', project.id + '.json'), {
       actions: [name], excludeActions: name === 'beta' ? [assistant] : [],
     });
@@ -105,7 +117,7 @@ async function check(child) {
   for (const { id, name } of projects) {
     const snapshot = await draft({ ...panel, projectId: id });
     assert.deepEqual(snapshot.actions.filter((item) => item.mode === 'skill').map((item) => item.name), [name]);
-    assert.equal((await draft({ op: 'expand', projectId: id, name })).text, name);
+    assert.equal((await draft({ op: 'expand', projectId: id, name })).text, 'Body of ' + name);
   }
   assert.equal((await draft(panel)).project.source, 'unresolved');
 
@@ -141,6 +153,8 @@ async function check(child) {
   await request('turn/start', { threadId, input: [{ type: 'text', text: 'Check skills' }] });
   const { params } = await receive(m => m.method === 'turn/completed');
   assert.equal(params.turn.status, 'completed');
+  assert.match(startupContext, /alpha/u);
+  assert.doesNotMatch(startupContext, /beta|ui-only|action-import-assistant|Body of/u);
   assert.deepEqual(modelTools, ['action_hub_list_skills', 'action_hub_read_resource', 'action_hub_read_skill']);
   assert.match(output, /alpha/u);
   assert.doesNotMatch(output, /beta|ui-only|action-import-assistant/u);
@@ -163,7 +177,7 @@ async function check(child) {
   assert.equal(global._meta.data.actions[1].builtin, true);
   assert.match((await call('action_hub_ui', { op: 'template', name: assistant }))._meta.data.text, /Codex/u);
   assert.equal((await call('action_hub_read_skill', { name: assistant })).isError, true);
-  console.log('PASS marketplace install, panel and picker, automatic project before and after first turn, model visibility, move and detach, live Skill → Command');
+  console.log('PASS marketplace install, panel and picker, scoped SessionStart before first model request, model visibility, move and detach, live Skill → Command');
 }
 
 let child;
