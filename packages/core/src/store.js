@@ -535,6 +535,66 @@ export function createStore(options = {}) {
     return { state, actions, invalid };
   }
 
+  async function replaceMembers(state, id, wanted, extraNames) {
+    const { skills } = await readLibrary();
+    const known = new Set(skills.map((skill) => skill.name));
+    for (const name of Object.keys(state.entries)) known.add(name);
+    for (const name of Array.isArray(extraNames) ? extraNames : []) {
+      if (typeof name === 'string' && name !== '') known.add(name);
+    }
+    let changed = false;
+    for (const name of known) {
+      const hasEntry = state.entries[name] !== undefined;
+      const entry = mergeEntry(state, name);
+      const groups = new Set(entry.groups);
+      const should = wanted.has(name);
+      if (should) groups.add(id);
+      else groups.delete(id);
+      const next = [...groups];
+      if (next.length === entry.groups.length && next.every((groupId, index) => groupId === entry.groups[index])) continue;
+      if (!hasEntry && !should) continue;
+      state.entries[name] = { ...entry, groups: next, updatedAt: Date.now() };
+      changed = true;
+    }
+    return changed;
+  }
+
+  // Name, child groups, visibility and direct members form one edit. Commit
+  // them together so concurrent readers cannot see a partially saved group.
+  function saveGroup({ id, name, global, includes, actions }, extraNames = []) {
+    return serialize(async () => {
+      const state = await readState();
+      const display = normalizeGroupName(name);
+      if (display === '') throw new Error('分组名不能为空');
+      let group;
+      if (id === undefined) {
+        let key = display.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '');
+        if (key === '' || key === UNGROUPED_GROUP_ID || state.groups.some((item) => item.id === key)) {
+          key = `g-${randomUUID().slice(0, 8)}`;
+        }
+        group = { id: key, name: display, builtin: false, global: false, includes: [] };
+        state.groups.push(group);
+      } else {
+        group = state.groups.find((entry) => entry.id === id);
+        if (!group) throw new Error('分组不存在');
+      }
+      if (state.groups.some((item) => item !== group && item.name.toLowerCase() === display.toLowerCase())) {
+        throw new Error('分组已存在');
+      }
+      group.name = display;
+      if (global !== undefined) group.global = global === true;
+      if (includes !== undefined) replaceIncludes(state, group, includes);
+      if (actions !== undefined) await replaceMembers(state, group.id, new Set(actions), extraNames);
+      await writeStateFile(dataDir, state);
+      return group;
+    });
+  }
+
+  function replaceIncludes(state, group, includeIds) {
+    const ids = new Set(state.groups.map((entry) => entry.id));
+    group.includes = normalizeGroupIds(includeIds).filter((child) => child !== group.id && ids.has(child));
+  }
+
   return {
     dataDir,
     filePath: () => statePath(dataDir),
@@ -596,7 +656,10 @@ export function createStore(options = {}) {
           state.entries[next.name] = entry;
         }
         const dir = libraryPath(dataDir, next.name);
-        await writeSkillDir(dir, { name: next.name, description: next.description, body: next.prompt, frontmatter: existing.frontmatter });
+        // Pin, mode and group edits must preserve the portable file verbatim.
+        if (next.name !== name || next.description !== existing.description || next.prompt !== existing.body) {
+          await writeSkillDir(dir, { name: next.name, description: next.description, body: next.prompt, frontmatter: existing.frontmatter });
+        }
         const entry = mergeEntry(state, next.name);
         state.entries[next.name] = {
           ...entry,
@@ -653,6 +716,16 @@ export function createStore(options = {}) {
         return state.entries[name];
       });
     },
+    // Built-ins have shared metadata but no editable library directory.
+    async setPinned(id, pinned) {
+      return serialize(async () => {
+        const name = assertSkillName(id);
+        const state = await readState();
+        state.entries[name] = { ...mergeEntry(state, name), pinned: pinned === true, updatedAt: Date.now() };
+        await writeStateFile(dataDir, state);
+        return state.entries[name];
+      });
+    },
     async setActionGroups(id, groups) {
       return serialize(async () => {
         const name = assertSkillName(id);
@@ -671,41 +744,19 @@ export function createStore(options = {}) {
     async setGroupActions(id, actionNames, extraNames = []) {
       return serialize(async () => {
         const state = await readState();
-        state.groups = normalizeGroups(state.groups);
-        if (!state.groups.some((group) => group.id === id)) throw new Error('分组不存在');
-        const { skills } = await readLibrary();
-        const wanted = new Set((Array.isArray(actionNames) ? actionNames : []).filter((name) => typeof name === 'string'));
-        const known = new Set(skills.map((skill) => skill.name));
-        for (const name of Object.keys(state.entries)) known.add(name);
-        for (const name of Array.isArray(extraNames) ? extraNames : []) {
-          if (typeof name === 'string' && name !== '') known.add(name);
-        }
-        let changed = false;
-        for (const name of known) {
-          const hasEntry = state.entries[name] !== undefined;
-          const entry = mergeEntry(state, name);
-          const groups = new Set(entry.groups);
-          const should = wanted.has(name);
-          if (should) groups.add(id);
-          else groups.delete(id);
-          const next = [...groups];
-          if (next.length === entry.groups.length && next.every((groupId, index) => groupId === entry.groups[index])) continue;
-          if (!hasEntry && !should) continue;
-          state.entries[name] = { ...entry, groups: next, updatedAt: Date.now() };
-          changed = true;
-        }
-        if (changed) await writeStateFile(dataDir, state);
-        return { group: state.groups.find((group) => group.id === id), actions: [...wanted] };
+        const group = state.groups.find((entry) => entry.id === id);
+        if (!group) throw new Error('分组不存在');
+        const actions = new Set((Array.isArray(actionNames) ? actionNames : []).filter((name) => typeof name === 'string'));
+        if (await replaceMembers(state, id, actions, extraNames)) await writeStateFile(dataDir, state);
+        return { group, actions: [...actions] };
       });
     },
     async setGroupIncludes(id, includeIds) {
       return serialize(async () => {
         const state = await readState();
-        state.groups = normalizeGroups(state.groups);
         const group = state.groups.find((entry) => entry.id === id);
-        if (group === undefined) throw new Error('分组不存在');
-        const ids = new Set(state.groups.map((entry) => entry.id));
-        group.includes = normalizeGroupIds(includeIds).filter((child) => child !== id && ids.has(child));
+        if (!group) throw new Error('分组不存在');
+        replaceIncludes(state, group, includeIds);
         await writeStateFile(dataDir, state);
         return group;
       });
@@ -744,44 +795,18 @@ export function createStore(options = {}) {
         return count;
       });
     },
-    async createGroup(name) {
-      return serialize(async () => {
-        const display = normalizeGroupName(name);
-        if (display === '') throw new Error('分组名不能为空');
-        const state = await readState();
-        state.groups = normalizeGroups(state.groups);
-        if (state.groups.some((group) => group.name.toLowerCase() === display.toLowerCase())) throw new Error('分组已存在');
-        let id = display.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '');
-        if (id === '' || state.groups.some((group) => group.id === id)) id = `g-${randomUUID().slice(0, 8)}`;
-        const group = { id, name: display, builtin: false, global: false, includes: [] };
-        state.groups.push(group);
-        await writeStateFile(dataDir, state);
-        return group;
-      });
-    },
-    async renameGroup(id, name) {
-      return serialize(async () => {
-        const display = normalizeGroupName(name);
-        if (display === '') throw new Error('分组名不能为空');
-        const state = await readState();
-        state.groups = normalizeGroups(state.groups);
-        const group = state.groups.find((entry) => entry.id === id);
-        if (group === undefined) throw new Error('分组不存在');
-        if (state.groups.some((entry) => entry.id !== id && entry.name.toLowerCase() === display.toLowerCase())) throw new Error('分组已存在');
-        group.name = display;
-        await writeStateFile(dataDir, state);
-        return group;
-      });
-    },
+    saveGroup,
+    createGroup: (name) => saveGroup({ name }),
+    renameGroup: (id, name) => saveGroup({ id: id ?? '', name }),
     async setDefaultGroup(id) {
       return serialize(async () => {
         const state = await readState();
         state.groups = normalizeGroups(state.groups);
         const group = state.groups.find((entry) => entry.id === id);
-        if (group === undefined) throw new Error('分组不存在');
-        state.defaultGroup = group.id;
+        if (id !== '' && group === undefined) throw new Error('分组不存在');
+        state.defaultGroup = id;
         await writeStateFile(dataDir, state);
-        return group;
+        return group ?? null;
       });
     },
     async setGroupGlobal(id, global) {

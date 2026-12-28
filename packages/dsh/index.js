@@ -14,7 +14,7 @@ export { actionInvocationMessage, planActionRefs, referencedActions } from './ho
 import { actionResourceDir, getBuiltins, isBuiltinId, readAll } from './host/state.js';
 import { installSkillsProvider, notifySkillCatalog } from './host/skills-provider.js';
 import { installSessionTitles, resolveTitleHandles, isMarkerOnlyText } from './host/titles.js';
-import { listProjects, findCurrentProject } from './host/projects.js';
+import { listWorkspaces, listProjects, findCurrentProject } from './host/projects.js';
 import { createDshProjectScopeStore, migrateLegacyProjects } from './host/project-scopes.js';
 import { defaultProjectProfile, canonicalPath, resolveProjectRoot } from 'action-hub';
 import { actionAvailable } from 'action-hub';
@@ -52,7 +52,7 @@ async function ensureScopeMaintenance(ctx, store, scopeStore) {
     /* legacy migration must not break the API */
   }
   try {
-    await scopeStore.prune(await listProjects(ctx));
+    await scopeStore.prune(await listWorkspaces(ctx));
   } catch {
     /* cleanup must not break the API */
   }

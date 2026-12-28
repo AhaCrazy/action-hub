@@ -6,19 +6,19 @@
  *
  * @module action-hub/bundle
  */
+import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { listFiles, readSkillDir, SKILL_FILE } from './skill-doc.js';
-import { describeError } from './skill-doc.js';
+import { describeError, listFiles, MAX_BODY, readSkillDir, SKILL_FILE } from './skill-doc.js';
 import { createZip, readZip } from './zip.js';
 import { safeRelativeName } from './resources.js';
 
-export async function exportZipBuffer(store, dataDir, selection = undefined) {
+export async function exportZipBuffer(store, dataDir, selection = undefined, reservedIds = []) {
   const { actions } = await store.read();
   const ids = selection === undefined ? null : typeof selection === 'string' ? [selection] : [...selection];
-  const selected = ids === null ? actions : actions.filter((entry) => ids.includes(entry.id));
+  const selected = actions.filter((entry) => !reservedIds.includes(entry.id) && (ids === null || ids.includes(entry.id)));
   if (selected.length === 0) throw new Error('没有可导出的技能');
   const entries = [];
   for (const action of selected) {
@@ -131,12 +131,6 @@ export async function previewZipBuffer(store, dataDir, buffer) {
   }
 }
 
-async function copySkill(source, target) {
-  await fs.rm(target, { recursive: true, force: true });
-  await fs.mkdir(target, { recursive: true });
-  await fs.cp(source, target, { recursive: true, force: true });
-}
-
 async function applyPlan(store, dataDir, candidates, decisions, reserved) {
   const decisionMap = new Map((Array.isArray(decisions) ? decisions : []).map((item) => [item.key, item.mode]));
   const { actions } = await store.read();
@@ -159,19 +153,36 @@ async function applyPlan(store, dataDir, candidates, decisions, reserved) {
     const creating = mode === 'create' || mode === 'create-command' || mode === 'create-skill';
     const createAsSkill = mode === 'create-skill';
     if (creating && existing !== undefined) { skipped += 1; continue; }
+    if (candidate.body.length > MAX_BODY || (!creating && (mode !== 'update' || !existing))) {
+      conflicts += 1;
+      continue;
+    }
     const target = path.join(dataDir, 'library', candidate.name);
+    let backup;
+    let created = false;
     try {
-      await copySkill(candidate.dir, target);
+      if (!creating) {
+        const previous = path.join(dataDir, 'library', `.backup-${candidate.name}-${randomUUID()}`);
+        await fs.rename(target, previous);
+        backup = previous;
+      }
+      // Missing from the catalog does not mean missing on disk. Reserve a
+      // new directory exclusively, including when another adapter just wrote it.
+      await fs.mkdir(target);
+      created = true;
+      await fs.cp(candidate.dir, target, { recursive: true, force: true });
       const body = (await readSkillDir(target)).body;
       await store.update(candidate.name, {
         description: candidate.description,
         prompt: body,
         ...(existing === undefined ? { mode: createAsSkill ? 'skill' : 'command' } : {}),
       });
-      if (existing === undefined) imported += 1; else updated += 1;
-    } catch (error) {
+      if (backup) await fs.rm(backup, { recursive: true, force: true }).catch(() => {});
+      if (creating) imported += 1; else updated += 1;
+    } catch {
       conflicts += 1;
-      if (existing === undefined) await fs.rm(target, { recursive: true, force: true }).catch(() => {});
+      if (created) await fs.rm(target, { recursive: true, force: true });
+      if (backup) await fs.rename(backup, target);
     }
   }
   return { imported, updated, skipped, duplicated: 0, conflicts };
@@ -202,4 +213,4 @@ export async function applyZipPlan(store, dataDir, buffer, decisions, reservedId
   }
 }
 
-export { describeError };
+export { createZip, describeError };

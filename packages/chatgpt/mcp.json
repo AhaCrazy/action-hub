@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "action-hub": {
+      "command": "node",
+      "env_vars": ["CODEX_HOME", "ACTION_HUB_HOME"]
+    }
+  }
+}

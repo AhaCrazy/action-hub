@@ -1,0 +1,17 @@
+{
+  "name": "action-hub",
+  "description": "与 DSH、Pi 和 OMP 共享本地 Action 库，按项目选择 Command 和 Skill。",
+  "author": {
+    "name": "AhaCrazy"
+  },
+  "homepage": "https://github.com/AhaCrazy/action-hub",
+  "license": "MIT",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Action Hub",
+    "shortDescription": "管理共享 Action 库，插入草稿，按项目发现 Skill。",
+    "category": "Productivity",
+    "logo": "./icon.svg",
+    "composerIcon": "./icon.svg"
+  }
+}

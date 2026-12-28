@@ -13,6 +13,7 @@
 | [DSH](dsh.md) | DSH 插件页 / CLI 安装、面板、管理页、项目范围、数据 |
 | [Pi](pi.md) | Pi 安装、面板、管理界面、项目范围、Skill 发现 |
 | [OMP](omp.md) | OMP 安装、`Alt+Shift+A`、Agent Hub 冲突、profile 范围 |
+| [ChatGPT Desktop](chatgpt.md) | 本地安装、管理页、会话面板、草稿和项目范围 |
 
 每个 harness 文档都包含两部分：
 
@@ -34,6 +35,7 @@
 | DSH | DSH Desktop 当前版本，默认 `desktop` profile | 插件页或 `dsh plugin` |
 | Pi | `@earendil-works/pi-coding-agent@1.4.0` | `pi install` |
 | OMP | `omp@18.1.16` | `omp plugin install` |
+| ChatGPT Desktop 本地插件 | Codex 0.179.0-alpha.5.1，界面用模拟宿主验证 | 侧栏、会话面板和快速选择弹窗 |
 
 Node.js 要求见根 `package.json`：`>=20`。OMP 使用自己的运行时，不依赖 Node 全局包。
 
@@ -74,6 +76,7 @@ $ACTION_HUB_HOME（默认 ~/.action-hub）
 DSH:  ~/.dsh/action-hub/workspaces/<workspace-id>.json
 Pi:   ~/.pi/agent/sessions/<encoded-project-root>/action-hub/scope.json
 OMP:  ~/.omp/agent/sessions/<encoded-project-root>/action-hub/scope.json
+ChatGPT Desktop: $CODEX_HOME/action-hub/projects/<project-id>.json
 ```
 
 Pi / OMP 的 `<encoded-project-root>` 由项目根编码：最近的已登记工作区或 `.git` 祖先，没有则使用 cwd。`--profile` / `--session-dir` 改变 session 存储根，不改变键规则。
@@ -143,6 +146,7 @@ Pi / OMP 会先发现自己的 Skill 目录，再加载 Action Hub 的 Skill。�
 - 项目范围不跨 harness 共享；
 - Pi / OMP 的范围位于当前 session 存储根下，以项目根编码为子目录；OMP profile 会改变 session 存储根；
 - DSH 的范围跟随 workspace ID，不是仓库路径。
+- ChatGPT Desktop 的范围跟随会话项目。首次发言前，Windows 版会尝试识别输入框旁的项目名。只有显示「未识别项目」时才需要临时选择。
 
 ## 文档维护
 

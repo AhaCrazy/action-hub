@@ -1,0 +1,39 @@
+.action-search { position: relative; gap: 7px; padding-right: 5px; }
+.action-search .regex-toggle {
+  flex-shrink: 0;
+  font: 600 14px/1 ui-monospace, Consolas, monospace;
+  padding: 6px;
+  border-color: transparent;
+  border-radius: 6px;
+}
+.action-search .regex-toggle[aria-pressed=true] {
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 12%, var(--bg));
+}
+.action-search:has([aria-invalid=true]) { border-color: var(--red); margin-bottom: 21px; }
+.regex-error {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  color: var(--red);
+  font-size: 12px;
+}
+.picker-head .manage-picker { padding: 4px 8px; white-space: nowrap; }
+.picker-head .picker-project { overflow: hidden; white-space: nowrap; }
+.picker-preview .title .icon { padding: 4px; margin-left: auto; }
+.picker-foot button:disabled { opacity: .45; cursor: default; }
+@media (max-width: 680px) {
+  .picker-tools { flex-wrap: wrap; }
+  .picker-tools select { max-width: none; flex: 1; }
+  .picker-foot p { display: none; }
+}
+@media (max-width: 380px) {
+  .picker-head, .picker-foot { gap: 6px; }
+  .picker-head .picker-project { margin-left: 0; }
+  .picker-head .picker-project svg { display: none; }
+  .picker-tools select { padding-inline: 4px; font-size: 12px; }
+  .picker-foot button { padding-inline: 8px; }
+}
+@media (max-width: 290px) {
+  .picker-foot .note, .picker-head > svg { display: none; }
+}

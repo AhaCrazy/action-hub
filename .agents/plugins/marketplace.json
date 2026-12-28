@@ -1,0 +1,12 @@
+{
+  "name": "action-hub-local",
+  "interface": { "displayName": "Action Hub" },
+  "plugins": [
+    {
+      "name": "action-hub",
+      "source": { "source": "local", "path": "./packages/chatgpt/dist" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

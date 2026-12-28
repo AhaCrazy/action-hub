@@ -1,0 +1,23 @@
+{
+  "name": "chatgpt-action-hub",
+  "private": true,
+  "version": "0.3.3",
+  "type": "module",
+  "description": "Action Hub 的 ChatGPT Desktop 本地插件",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "pretest": "npm run build",
+    "test": "node --test",
+    "smoke": "node scripts/smoke-codex.mjs",
+    "smoke:picker": "node scripts/smoke-picker.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "action-hub": "file:../core",
+    "zod": "^4.4.3"
+  }
+}

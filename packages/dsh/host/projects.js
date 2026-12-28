@@ -7,7 +7,20 @@
  */
 import { canonicalPath, resolveProjectRoot } from 'action-hub';
 
-export async function listProjects(ctx) {
+function workspacePath(registry, item) {
+  if (typeof item.path === 'string' && item.path !== '') return item.path;
+  if (typeof item.realPath === 'string' && item.realPath !== '') return item.realPath;
+  // DSH 0.4 moved the main directory to the workspace's default environment.
+  if (typeof item.defaultEnvironmentId !== 'string') return '';
+  try {
+    return registry.environments?.mainDirectory?.(item.defaultEnvironmentId);
+  } catch {
+    return '';
+  }
+}
+
+// Keep all registered IDs for scope cleanup, even when a directory cannot be resolved.
+export async function listWorkspaces(ctx) {
   const registry = ctx.get?.('workspaceRegistry');
   if (registry === undefined || typeof registry.list !== 'function') return [];
   let items = [];
@@ -17,18 +30,26 @@ export async function listProjects(ctx) {
     return [];
   }
   const out = [];
-  const seen = new Set();
   for (const item of Array.isArray(items) ? items : []) {
     if (item === null || typeof item !== 'object') continue;
-    const raw = typeof item.path === 'string' ? item.path : typeof item.realPath === 'string' ? item.realPath : '';
-    if (raw === '') continue;
     const id = typeof item.id === 'string' ? item.id : typeof item.workspaceId === 'string' ? item.workspaceId : '';
     if (id === '') continue;
+    out.push({ id, title: item.title, path: workspacePath(registry, item) });
+  }
+  return out;
+}
+
+export async function listProjects(ctx) {
+  const out = [];
+  const seen = new Set();
+  for (const item of await listWorkspaces(ctx)) {
+    const raw = item.path;
+    if (typeof raw !== 'string' || raw === '') continue;
     const key = process.platform === 'win32' ? raw.toLowerCase() : raw;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({
-      id,
+      id: item.id,
       label: typeof item.title === 'string' && item.title !== '' ? item.title : raw.split(/[\\/]/u).pop() || raw,
       path: raw,
     });
@@ -73,6 +94,9 @@ export async function findCurrentProject(ctx, projects = [], preferredSessionId 
       return id === preferredSessionId;
     });
     if (preferred !== undefined) return resolveSession(preferred);
+    // DSH can show a saved session before it appears in the live session list.
+    const owner = ctx.get?.('workspaceRegistry')?.resolveBySession?.(preferredSessionId);
+    if (owner) return projects.find((project) => project.id === owner.id) ?? null;
   }
   for (const session of ordered) {
     const project = await resolveSession(session);

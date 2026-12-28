@@ -153,10 +153,10 @@ export function readZip(buffer) {
     const dataStart = localOffset + 30 + localNameLength + localExtraLength;
     if (dataStart + compressedSize > input.length) throw new Error('ZIP 条目越界');
     const raw = input.subarray(dataStart, dataStart + compressedSize);
-    const data = method === 8 ? zlib.inflateRawSync(raw) : Buffer.from(raw);
+    if (uncompressedSize > MAX_UNCOMPRESSED - total) throw new Error('ZIP 解压后过大');
+    const data = method === 8 ? zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, uncompressedSize) }) : Buffer.from(raw);
     if (data.length !== uncompressedSize) throw new Error(`ZIP 条目大小不符：${name}`);
     total += data.length;
-    if (total > MAX_UNCOMPRESSED) throw new Error('ZIP 解压后过大');
     if (name.endsWith('/')) continue;
     entries.set(name, data);
   }

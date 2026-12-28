@@ -1,6 +1,6 @@
 # Action Hub
 
-一套可移植的 Action 库，在 DSH、Pi 和 OMP 中提供原生使用体验。
+一套可移植的 Action 库，支持 DSH、Pi、OMP 和 ChatGPT Desktop 本地会话。
 
 **Action** 就是一个标准 Agent Skill 目录：`SKILL.md` 加可选资源文件。同一个目录可以作为模型可调用的 **Skill**，也可以只作为用户主动调用的 **Command**。分组和全局分组保存在共享状态中；项目范围跟随各自 harness 的工作区，不写进 Skill 文件。
 
@@ -15,6 +15,7 @@
 | [docs/dsh.md](docs/dsh.md) | DSH 安装与功能 |
 | [docs/pi.md](docs/pi.md) | Pi 安装与功能 |
 | [docs/omp.md](docs/omp.md) | OMP 安装与功能 |
+| [docs/chatgpt.md](docs/chatgpt.md) | ChatGPT Desktop 本地插件、快速选择、共享库管理和项目范围 |
 | [docs/README.md](docs/README.md) | 文档索引、环境要求与公共 FAQ |
 | [docs/architecture.md](docs/architecture.md) | 架构与存储归属 |
 | [docs/adapter-contract.md](docs/adapter-contract.md) | 适配器契约 |
@@ -26,6 +27,7 @@
 | DSH | DSH Desktop 当前版本，默认 `desktop` profile |
 | Pi | `@earendil-works/pi-coding-agent@1.4.0` |
 | OMP | `omp@18.1.16` |
+| ChatGPT Desktop 本地适配器 | Codex 0.179.0-alpha.5.1 隔离安装与 MCP 测试，界面在 Chromium 模拟宿主中验证 |
 
 ## 安装
 
@@ -121,12 +123,26 @@ OMP 默认把 `Alt+A` 绑定给内置 Agent Hub，所以 Action Hub 使用 `Alt+
 
 更完整的安装与排查见 [docs/omp.md](docs/omp.md)。
 
+### ChatGPT Desktop
+
+确保 `node` 和 `codex` 在 PATH 中。在仓库根目录安装本地市场和插件。
+
+```powershell
+codex plugin marketplace add .
+codex plugin add action-hub@action-hub-local
+```
+
+重启桌面客户端。在会话侧面板点 **Action Hub → 快速选择**，选中 Command 后按 `Enter`，再给草稿中的附件补充说明。只有点 **直接发送** 或按 `Ctrl+Enter` / `⌘+Enter` 才会立即发送。
+
+会话面板获得焦点后，按 `Alt+A` 打开快速选择，按 `Ctrl+Alt+A` 切换管理页。也可从桌面侧栏的 **Action Hub** 直接管理共享库、分组和多个项目的可用范围。详见[安装、更新和使用说明](docs/chatgpt.md)。
+
 ## 第一次使用
 
-新库默认只有一个全局 `Common` 分组，并自带只读的 `action-import-assistant` Command，用于把提示词或 Skill 目录整理成标准 Agent Skill。
+新库默认有一个全局 `Common` 分组。DSH、Pi、OMP 和 ChatGPT Desktop 都自带只读的 `action-import-assistant` Command，用于整理并导入标准 Agent Skill。
 
 - DSH：在 Action Hub 页面里导入一个标准 Skill 目录；
 - Pi / OMP：使用 `/ah import <目录路径>` 导入。
+- ChatGPT Desktop 在会话的 **快速选择** 里搜索「导入助手」，填写提示词或本地路径，插入草稿并发送。也可在管理页新建 Action，导入单个 `SKILL.md`、Skill 文件夹或 ZIP。导入后为新条目指定可用分组，或在 **项目范围** 单独启用。
 
 导入后即可在面板里搜索、选择和插入 Action。
 
@@ -171,11 +187,15 @@ pi remove git:github.com/AhaCrazy/action-hub
 
 # OMP
 omp plugin uninstall action-hub-workspace
+
+# ChatGPT Desktop
+codex plugin remove action-hub@action-hub-local
+codex plugin marketplace remove action-hub-local
 ```
 
 ## 数据
 
-DSH、Pi 和 OMP 默认共用 Action 库、分组和全局分组：
+DSH、Pi、OMP 和 ChatGPT Desktop 默认共用 Action 库、分组和全局分组。
 
 ```text
 C:\Users\<你>\.action-hub
@@ -199,9 +219,14 @@ C:\Users\<你>\.pi\agent\sessions\<encoded-project-root>\action-hub\scope.json
 OMP:
 C:\Users\<你>\.omp\agent\sessions\<encoded-project-root>\action-hub\scope.json
 （使用 --profile 时位于 .omp\profiles\<profile>\agent\sessions）
+
+ChatGPT Desktop:
+C:\Users\<你>\.codex\action-hub\projects\<project-id>.json
 ```
 
-项目范围保存在当前 harness 的 session 存储目录下，子目录名由项目根编码（最近的已登记工作区或 `.git` 祖先；没有则使用 cwd）。因此 Pi、OMP 各自跟随自己的工作区；同一个项目在 DSH、Pi、OMP 中可以有不同范围。删除对应 session 子目录时，范围文件也会一起清理。
+Pi 和 OMP 用项目根编码区分各自的 session 子目录。DSH 跟随工作区 ID。ChatGPT Desktop 优先按会话所属的项目 ID 匹配。四个平台可为同一个项目配置不同的范围。
+
+ChatGPT Desktop 已识别且尚未配置的项目会继承全局分组和新项目默认分组。保存项目规则后，后续默认分组变更不会覆盖该项目。无项目时只继承全局分组。界面偏好单独保存到 `$CODEX_HOME/action-hub/preferences.json`。
 
 旧版 DSH 插件的数据在：
 
@@ -251,6 +276,7 @@ npm 包还没有发布。请使用本文档里的 Git 安装命令。
 - DSH：原生 Web UI、`Alt+A`、composer 插入、项目范围、Skill provider。
 - Pi：原生 TUI 面板、`Alt+A`、`Ctrl+Alt+A` 管理界面、编辑器插入、Action / 分组 / 项目范围 / 导入导出管理、`resources_discover`。
 - OMP：通过 Pi 兼容层加载同一扩展，提供 `/ah`、`Alt+Shift+A`、`Ctrl+Alt+A`、编辑器插入和项目范围；OMP 18.1.x 不触发 `resources_discover`，Skill 模式会投影到 `<项目>/.omp/skills` 供原生发现。
+- ChatGPT Desktop 支持快速选择、附件草稿、显式直接发送、动态 Skill 发现、分组与多项目管理、按正文搜索和勾选导出。
 - 其他 harness：可基于同一套核心继续增加适配器。
 
 ## 开发

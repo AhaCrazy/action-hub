@@ -1,8 +1,8 @@
 {
   "name": "action-hub-workspace",
-  "version": "0.2.1",
+  "version": "0.3.3",
   "private": true,
-  "description": "Action Hub monorepo：与 harness 无关的通用核心，以及 DSH、Pi、OMP 适配器。",
+  "description": "Action Hub monorepo，包含通用核心和 DSH、Pi、OMP、ChatGPT Desktop 适配器。",
   "type": "module",
   "license": "MIT",
   "keywords": [
@@ -23,7 +23,9 @@
     "test:core": "npm run test --workspace action-hub",
     "test:dsh": "npm run test --workspace dsh-action-hub",
     "test:pi": "npm run test --workspace pi-action-hub",
-    "build": "npm run build --workspace dsh-action-hub && npm run build --workspace pi-action-hub",
+    "test:chatgpt": "npm run test --workspace chatgpt-action-hub",
+    "build": "npm run build --workspace dsh-action-hub && npm run build --workspace pi-action-hub && npm run build:chatgpt",
+    "build:chatgpt": "npm run build --workspace chatgpt-action-hub",
     "pack:pi": "npm pack --workspace pi-action-hub",
     "pack:dsh": "npm pack --workspace dsh-action-hub"
   },

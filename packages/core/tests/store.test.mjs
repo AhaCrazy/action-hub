@@ -45,7 +45,9 @@ test('updates mode/groups/pin without rewriting the skill body', async () => {
   const dataDir = await tempData();
   const store = createStore({ dataDir });
   await store.create({ name: 'demo', description: 'Demo', prompt: 'Body text.', mode: 'command' });
+  await fs.appendFile(path.join(dataDir, 'library', 'demo', 'SKILL.md'), '\n\n');
   const before = await fs.readFile(path.join(dataDir, 'library', 'demo', 'SKILL.md'), 'utf8');
+  await store.update('demo', { pinned: true });
   await store.setMode('demo', 'skill');
   const group = await store.createGroup('AgilityDog');
   await store.setActionGroups('demo', [group.id]);
@@ -53,6 +55,7 @@ test('updates mode/groups/pin without rewriting the skill body', async () => {
   assert.equal(after, before);
   const action = (await store.read()).actions[0];
   assert.equal(action.mode, 'skill');
+  assert.equal(action.pinned, true);
   assert.deepEqual(action.groups, [group.id]);
 });
 

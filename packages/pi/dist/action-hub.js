@@ -7988,6 +7988,61 @@ function createStore(options = {}) {
     if (dirty) await writeStateFile(dataDir2, state);
     return { state, actions, invalid };
   }
+  async function replaceMembers(state, id, wanted, extraNames) {
+    const { skills } = await readLibrary();
+    const known = new Set(skills.map((skill) => skill.name));
+    for (const name of Object.keys(state.entries)) known.add(name);
+    for (const name of Array.isArray(extraNames) ? extraNames : []) {
+      if (typeof name === "string" && name !== "") known.add(name);
+    }
+    let changed = false;
+    for (const name of known) {
+      const hasEntry = state.entries[name] !== void 0;
+      const entry = mergeEntry(state, name);
+      const groups = new Set(entry.groups);
+      const should = wanted.has(name);
+      if (should) groups.add(id);
+      else groups.delete(id);
+      const next = [...groups];
+      if (next.length === entry.groups.length && next.every((groupId, index) => groupId === entry.groups[index])) continue;
+      if (!hasEntry && !should) continue;
+      state.entries[name] = { ...entry, groups: next, updatedAt: Date.now() };
+      changed = true;
+    }
+    return changed;
+  }
+  function saveGroup({ id, name, global, includes, actions }, extraNames = []) {
+    return serialize(async () => {
+      const state = await readState();
+      const display = normalizeGroupName(name);
+      if (display === "") throw new Error("\u5206\u7EC4\u540D\u4E0D\u80FD\u4E3A\u7A7A");
+      let group;
+      if (id === void 0) {
+        let key = display.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/gu, "-").replace(/^-+|-+$/gu, "");
+        if (key === "" || key === UNGROUPED_GROUP_ID || state.groups.some((item) => item.id === key)) {
+          key = `g-${randomUUID().slice(0, 8)}`;
+        }
+        group = { id: key, name: display, builtin: false, global: false, includes: [] };
+        state.groups.push(group);
+      } else {
+        group = state.groups.find((entry) => entry.id === id);
+        if (!group) throw new Error("\u5206\u7EC4\u4E0D\u5B58\u5728");
+      }
+      if (state.groups.some((item) => item !== group && item.name.toLowerCase() === display.toLowerCase())) {
+        throw new Error("\u5206\u7EC4\u5DF2\u5B58\u5728");
+      }
+      group.name = display;
+      if (global !== void 0) group.global = global === true;
+      if (includes !== void 0) replaceIncludes(state, group, includes);
+      if (actions !== void 0) await replaceMembers(state, group.id, new Set(actions), extraNames);
+      await writeStateFile(dataDir2, state);
+      return group;
+    });
+  }
+  function replaceIncludes(state, group, includeIds) {
+    const ids = new Set(state.groups.map((entry) => entry.id));
+    group.includes = normalizeGroupIds(includeIds).filter((child) => child !== group.id && ids.has(child));
+  }
   return {
     dataDir: dataDir2,
     filePath: () => statePath(dataDir2),
@@ -8049,7 +8104,9 @@ function createStore(options = {}) {
           state.entries[next.name] = entry2;
         }
         const dir = libraryPath(dataDir2, next.name);
-        await writeSkillDir(dir, { name: next.name, description: next.description, body: next.prompt, frontmatter: existing.frontmatter });
+        if (next.name !== name || next.description !== existing.description || next.prompt !== existing.body) {
+          await writeSkillDir(dir, { name: next.name, description: next.description, body: next.prompt, frontmatter: existing.frontmatter });
+        }
         const entry = mergeEntry(state, next.name);
         state.entries[next.name] = {
           ...entry,
@@ -8106,6 +8163,16 @@ function createStore(options = {}) {
         return state.entries[name];
       });
     },
+    // Built-ins have shared metadata but no editable library directory.
+    async setPinned(id, pinned) {
+      return serialize(async () => {
+        const name = assertSkillName(id);
+        const state = await readState();
+        state.entries[name] = { ...mergeEntry(state, name), pinned: pinned === true, updatedAt: Date.now() };
+        await writeStateFile(dataDir2, state);
+        return state.entries[name];
+      });
+    },
     async setActionGroups(id, groups) {
       return serialize(async () => {
         const name = assertSkillName(id);
@@ -8124,41 +8191,19 @@ function createStore(options = {}) {
     async setGroupActions(id, actionNames, extraNames = []) {
       return serialize(async () => {
         const state = await readState();
-        state.groups = normalizeGroups(state.groups);
-        if (!state.groups.some((group) => group.id === id)) throw new Error("\u5206\u7EC4\u4E0D\u5B58\u5728");
-        const { skills } = await readLibrary();
-        const wanted = new Set((Array.isArray(actionNames) ? actionNames : []).filter((name) => typeof name === "string"));
-        const known = new Set(skills.map((skill) => skill.name));
-        for (const name of Object.keys(state.entries)) known.add(name);
-        for (const name of Array.isArray(extraNames) ? extraNames : []) {
-          if (typeof name === "string" && name !== "") known.add(name);
-        }
-        let changed = false;
-        for (const name of known) {
-          const hasEntry = state.entries[name] !== void 0;
-          const entry = mergeEntry(state, name);
-          const groups = new Set(entry.groups);
-          const should = wanted.has(name);
-          if (should) groups.add(id);
-          else groups.delete(id);
-          const next = [...groups];
-          if (next.length === entry.groups.length && next.every((groupId, index) => groupId === entry.groups[index])) continue;
-          if (!hasEntry && !should) continue;
-          state.entries[name] = { ...entry, groups: next, updatedAt: Date.now() };
-          changed = true;
-        }
-        if (changed) await writeStateFile(dataDir2, state);
-        return { group: state.groups.find((group) => group.id === id), actions: [...wanted] };
+        const group = state.groups.find((entry) => entry.id === id);
+        if (!group) throw new Error("\u5206\u7EC4\u4E0D\u5B58\u5728");
+        const actions = new Set((Array.isArray(actionNames) ? actionNames : []).filter((name) => typeof name === "string"));
+        if (await replaceMembers(state, id, actions, extraNames)) await writeStateFile(dataDir2, state);
+        return { group, actions: [...actions] };
       });
     },
     async setGroupIncludes(id, includeIds) {
       return serialize(async () => {
         const state = await readState();
-        state.groups = normalizeGroups(state.groups);
         const group = state.groups.find((entry) => entry.id === id);
-        if (group === void 0) throw new Error("\u5206\u7EC4\u4E0D\u5B58\u5728");
-        const ids = new Set(state.groups.map((entry) => entry.id));
-        group.includes = normalizeGroupIds(includeIds).filter((child) => child !== id && ids.has(child));
+        if (!group) throw new Error("\u5206\u7EC4\u4E0D\u5B58\u5728");
+        replaceIncludes(state, group, includeIds);
         await writeStateFile(dataDir2, state);
         return group;
       });
@@ -8197,44 +8242,18 @@ function createStore(options = {}) {
         return count;
       });
     },
-    async createGroup(name) {
-      return serialize(async () => {
-        const display = normalizeGroupName(name);
-        if (display === "") throw new Error("\u5206\u7EC4\u540D\u4E0D\u80FD\u4E3A\u7A7A");
-        const state = await readState();
-        state.groups = normalizeGroups(state.groups);
-        if (state.groups.some((group2) => group2.name.toLowerCase() === display.toLowerCase())) throw new Error("\u5206\u7EC4\u5DF2\u5B58\u5728");
-        let id = display.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/gu, "-").replace(/^-+|-+$/gu, "");
-        if (id === "" || state.groups.some((group2) => group2.id === id)) id = `g-${randomUUID().slice(0, 8)}`;
-        const group = { id, name: display, builtin: false, global: false, includes: [] };
-        state.groups.push(group);
-        await writeStateFile(dataDir2, state);
-        return group;
-      });
-    },
-    async renameGroup(id, name) {
-      return serialize(async () => {
-        const display = normalizeGroupName(name);
-        if (display === "") throw new Error("\u5206\u7EC4\u540D\u4E0D\u80FD\u4E3A\u7A7A");
-        const state = await readState();
-        state.groups = normalizeGroups(state.groups);
-        const group = state.groups.find((entry) => entry.id === id);
-        if (group === void 0) throw new Error("\u5206\u7EC4\u4E0D\u5B58\u5728");
-        if (state.groups.some((entry) => entry.id !== id && entry.name.toLowerCase() === display.toLowerCase())) throw new Error("\u5206\u7EC4\u5DF2\u5B58\u5728");
-        group.name = display;
-        await writeStateFile(dataDir2, state);
-        return group;
-      });
-    },
+    saveGroup,
+    createGroup: (name) => saveGroup({ name }),
+    renameGroup: (id, name) => saveGroup({ id: id ?? "", name }),
     async setDefaultGroup(id) {
       return serialize(async () => {
         const state = await readState();
         state.groups = normalizeGroups(state.groups);
         const group = state.groups.find((entry) => entry.id === id);
-        if (group === void 0) throw new Error("\u5206\u7EC4\u4E0D\u5B58\u5728");
-        state.defaultGroup = group.id;
+        if (id !== "" && group === void 0) throw new Error("\u5206\u7EC4\u4E0D\u5B58\u5728");
+        state.defaultGroup = id;
         await writeStateFile(dataDir2, state);
-        return group;
+        return group ?? null;
       });
     },
     async setGroupGlobal(id, global) {
@@ -8416,10 +8435,10 @@ function readZip(buffer) {
     const dataStart = localOffset + 30 + localNameLength + localExtraLength;
     if (dataStart + compressedSize > input.length) throw new Error("ZIP \u6761\u76EE\u8D8A\u754C");
     const raw = input.subarray(dataStart, dataStart + compressedSize);
-    const data = method === 8 ? zlib.inflateRawSync(raw) : Buffer.from(raw);
+    if (uncompressedSize > MAX_UNCOMPRESSED - total) throw new Error("ZIP \u89E3\u538B\u540E\u8FC7\u5927");
+    const data = method === 8 ? zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, uncompressedSize) }) : Buffer.from(raw);
     if (data.length !== uncompressedSize) throw new Error(`ZIP \u6761\u76EE\u5927\u5C0F\u4E0D\u7B26\uFF1A${name}`);
     total += data.length;
-    if (total > MAX_UNCOMPRESSED) throw new Error("ZIP \u89E3\u538B\u540E\u8FC7\u5927");
     if (name.endsWith("/")) continue;
     entries.set(name, data);
   }
@@ -8446,13 +8465,14 @@ var init_zip = __esm({
 });
 
 // ../core/src/bundle.js
+import { randomUUID as randomUUID2 } from "node:crypto";
 import { promises as fs4 } from "node:fs";
 import os2 from "node:os";
 import path4 from "node:path";
-async function exportZipBuffer(store2, dataDir2, selection = void 0) {
+async function exportZipBuffer(store2, dataDir2, selection = void 0, reservedIds = []) {
   const { actions } = await store2.read();
   const ids = selection === void 0 ? null : typeof selection === "string" ? [selection] : [...selection];
-  const selected = ids === null ? actions : actions.filter((entry) => ids.includes(entry.id));
+  const selected = actions.filter((entry) => !reservedIds.includes(entry.id) && (ids === null || ids.includes(entry.id)));
   if (selected.length === 0) throw new Error("\u6CA1\u6709\u53EF\u5BFC\u51FA\u7684\u6280\u80FD");
   const entries = [];
   for (const action of selected) {
@@ -8558,11 +8578,6 @@ async function previewZipBuffer(store2, dataDir2, buffer) {
     });
   }
 }
-async function copySkill(source, target) {
-  await fs4.rm(target, { recursive: true, force: true });
-  await fs4.mkdir(target, { recursive: true });
-  await fs4.cp(source, target, { recursive: true, force: true });
-}
 async function applyPlan(store2, dataDir2, candidates, decisions, reserved) {
   const decisionMap = new Map((Array.isArray(decisions) ? decisions : []).map((item) => [item.key, item.mode]));
   const { actions } = await store2.read();
@@ -8594,21 +8609,36 @@ async function applyPlan(store2, dataDir2, candidates, decisions, reserved) {
       skipped += 1;
       continue;
     }
+    if (candidate.body.length > MAX_BODY || !creating && (mode !== "update" || !existing)) {
+      conflicts += 1;
+      continue;
+    }
     const target = path4.join(dataDir2, "library", candidate.name);
+    let backup;
+    let created = false;
     try {
-      await copySkill(candidate.dir, target);
+      if (!creating) {
+        const previous = path4.join(dataDir2, "library", `.backup-${candidate.name}-${randomUUID2()}`);
+        await fs4.rename(target, previous);
+        backup = previous;
+      }
+      await fs4.mkdir(target);
+      created = true;
+      await fs4.cp(candidate.dir, target, { recursive: true, force: true });
       const body = (await readSkillDir(target)).body;
       await store2.update(candidate.name, {
         description: candidate.description,
         prompt: body,
         ...existing === void 0 ? { mode: createAsSkill ? "skill" : "command" } : {}
       });
-      if (existing === void 0) imported += 1;
-      else updated += 1;
-    } catch (error) {
-      conflicts += 1;
-      if (existing === void 0) await fs4.rm(target, { recursive: true, force: true }).catch(() => {
+      if (backup) await fs4.rm(backup, { recursive: true, force: true }).catch(() => {
       });
+      if (creating) imported += 1;
+      else updated += 1;
+    } catch {
+      conflicts += 1;
+      if (created) await fs4.rm(target, { recursive: true, force: true });
+      if (backup) await fs4.rename(backup, target);
     }
   }
   return { imported, updated, skipped, duplicated: 0, conflicts };
@@ -8639,7 +8669,6 @@ async function applyZipPlan(store2, dataDir2, buffer, decisions, reservedIds = [
 }
 var init_bundle = __esm({
   "../core/src/bundle.js"() {
-    init_skill_doc();
     init_skill_doc();
     init_zip();
     init_resources();
@@ -8696,7 +8725,7 @@ var init_scope = __esm({
   }
 });
 
-// ../core/src/availability.js
+// ../core/src/selection.js
 function expandGroupIds(groups, selectedIds) {
   const selected = Array.isArray(selectedIds) ? selectedIds : [];
   const byId = new Map((Array.isArray(groups) ? groups : []).map((group) => [group.id, group]));
@@ -8736,10 +8765,17 @@ function actionAvailable(action, profile, groups = []) {
   const blocked = blockedGroupIds(profile, groups);
   return Array.isArray(action.groups) && action.groups.some((id) => selected.has(id) && !blocked.has(id));
 }
+var init_selection = __esm({
+  "../core/src/selection.js"() {
+  }
+});
+
+// ../core/src/availability.js
 var init_availability = __esm({
   "../core/src/availability.js"() {
     init_store();
     init_scope();
+    init_selection();
   }
 });
 

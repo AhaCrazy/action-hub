@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "action-hub": {
+      "command": "node",
+      "env_vars": [
+        "CODEX_HOME",
+        "ACTION_HUB_HOME"
+      ],
+      "args": [
+        "--input-type=module",
+        "--eval",
+        "// Embedded in the stdio command so Codex can supply the thread's working\n// directory. Never resolve a script or package relative to the user's project.\nimport { existsSync, readFileSync } from 'node:fs';\nimport { homedir } from 'node:os';\nimport path from 'node:path';\nimport { pathToFileURL } from 'node:url';\n\nconst home = process.env.CODEX_HOME?.trim() || path.join(homedir(), '.codex');\nif (!path.isAbsolute(home)) throw new Error('CODEX_HOME 必须是绝对路径');\nconst [marketplace, name, version] = process.argv[1].split('/');\nconst cache = path.join(home, 'plugins', 'cache', marketplace, name);\nconst versioned = path.join(cache, version);\nconst dir = existsSync(versioned) ? versioned : path.join(cache, 'local');\nconst manifest = JSON.parse(readFileSync(path.join(dir, '.codex-plugin', 'plugin.json'), 'utf8'));\nif (manifest.name !== name || manifest.version !== version) throw new Error('Action Hub 安装版本不匹配，请重新安装');\nawait import(pathToFileURL(path.join(dir, 'server.mjs')).href);\n",
+        "action-hub-local/action-hub/0.3.3"
+      ]
+    }
+  }
+}

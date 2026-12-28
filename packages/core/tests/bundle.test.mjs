@@ -76,6 +76,38 @@ test('marks a same-name changed skill as update and a duplicate as duplicate', a
   assert.equal(updated.items[0].status, 'update');
 });
 
+test('a new import cannot replace an uncatalogued directory with the same name', async (t) => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'ah-import-'));
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const store = createStore({ dataDir: path.join(base, 'data') });
+  const source = await writeSkill(base, 'occupied');
+  const target = path.join(store.libraryDir(), 'occupied');
+  await fs.mkdir(target, { recursive: true });
+  await fs.writeFile(path.join(target, 'unfinished.md'), 'keep me');
+  const result = await applyFolderPlan(store, store.dataDir, source, [{ key: 'occupied', mode: 'create-command' }]);
+  assert.equal(result.conflicts, 1);
+  assert.deepEqual(await fs.readdir(target), ['unfinished.md']);
+  assert.equal(await fs.readFile(path.join(target, 'unfinished.md'), 'utf8'), 'keep me');
+});
+
+test('failed updates keep the original document and resources', async (t) => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'ah-import-'));
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const store = createStore({ dataDir: path.join(base, 'data') });
+  const { dir } = await store.create({ name: 'example', description: 'Demo', prompt: 'original' });
+  await fs.writeFile(path.join(dir, 'example.txt'), 'resource');
+  const source = await writeSkill(base, 'example', 'X'.repeat(200001));
+  const update = (target) => applyFolderPlan(target, store.dataDir, source, [{ key: 'example', mode: 'update' }]);
+  assert.equal((await update(store)).conflicts, 1);
+  await writeSkill(base, 'example', 'replacement');
+  assert.equal((await update({ ...store, update: async () => { throw new Error('busy'); } })).conflicts, 1);
+  assert.equal((await store.read()).actions[0].prompt, 'original');
+  assert.equal(await fs.readFile(path.join(dir, 'example.txt'), 'utf8'), 'resource');
+  assert.equal((await update(store)).updated, 1);
+  assert.equal((await store.read()).actions[0].prompt, 'replacement');
+  assert.deepEqual(await fs.readdir(store.libraryDir()), ['example']);
+});
+
 test('rejects a folder with an invalid SKILL.md', async () => {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), 'ah-bundle-'));
   const source = path.join(base, 'bad');

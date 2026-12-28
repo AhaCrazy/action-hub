@@ -9,12 +9,13 @@
 - DSH：Cordis 插件、Alt+A 面板、composer 插入、Skill provider。
 - Pi：Pi 包、TUI 面板、`resources_discover`、编辑器插入。
 - OMP：复用 Pi 适配器，通过 OMP 的 legacy Pi 兼容层加载；OMP 18.1.x 主会话不触发 `resources_discover`，适配器把 Skill 模式投影到 `<项目>/.omp/skills`，项目范围跟随 OMP session 目录。
+- ChatGPT Desktop 通过本地 MCP 提供管理页、会话面板和动态 Skill 工具。管理操作与模型读取拥有各自的入口。
 - 其他 harness：使用各自的扩展点。
 
 ## 分层
 
 ```text
-adapter（DSH / Pi / OMP / ...）
+adapter（DSH / Pi / OMP / ChatGPT Desktop / ...）
   ├─ harness 上下文：cwd、项目根、会话身份
   ├─ 原生 UI：面板、对话框、快捷键、主题、键位
   ├─ 插入：composer / editor / host prompt API
@@ -33,7 +34,7 @@ core（本仓库）
 
 共享状态（Action、分组、全局分组）由 core 统一管理。**项目范围不进入共享库**：它由每个适配器按自己的 workspace 生命周期保存，再作为输入传给 core 的可用性解析。
 
-任何适配器都不应该直接读写共享 `state.json`。所有共享状态的修改都经过 core，这样 DSH、Pi 和 OMP 才能安全共享同一份库。
+所有适配器都通过 core 读写共享 `state.json`。
 
 ## 存储归属
 
@@ -54,6 +55,9 @@ Pi 本地
 OMP 本地
   ~/.omp/agent/sessions/<encoded-project-root>/action-hub/scope.json
   （--profile 时在 ~/.omp/profiles/<profile>/agent/sessions）
+
+ChatGPT Desktop 本地
+  ~/.codex/action-hub/projects/<project-id>.json
 ```
 
 适配器可以把 `ACTION_HUB_HOME` 指向某个 harness 专属目录，但共用默认目录能让用户在所有 harness 中使用同一份可移植库。
@@ -65,8 +69,9 @@ Pi / OMP 的 `<encoded-project-root>` 由项目根编码：最近的已登记工
 - 它属于某个 harness 的工作区，而不是项目仓库；
 - DSH 用稳定的 workspace ID 作为键；
 - Pi / OMP 用项目根编码作为 session 目录下的子目录键；
-- 三个 harness 的项目范围默认不共享；
-- 删除工作区时，对应范围文件由适配器清理或随目录一起删除。
+- ChatGPT Desktop 使用会话所属项目 ID。宿主只提供会话 ID 时，适配器通过本地 App Server 读取元数据。目录会话没有项目 ID 时，使用工作目录唯一匹配的最深项目根。首次发言前，Windows 会话面板还可用输入框旁的项目名唯一匹配项目。模型工具不使用界面识别结果或临时选择。
+- 四个 harness 的项目范围默认不共享。
+- DSH、Pi 和 OMP 的范围由适配器清理或随工作区目录删除。ChatGPT Desktop 支持手动重置，避免因宿主项目列表不完整误删范围。
 
 共享状态写入必须满足：
 
