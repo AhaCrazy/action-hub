@@ -154,21 +154,23 @@ omp plugin install git:github.com/AhaCrazy/action-hub --force
 
 ## 发布
 
-### Pi
+### npm 可信发布
+
+`dsh-action-hub` 和 `pi-action-hub` 分别授权 GitHub Actions 仓库 `AhaCrazy/action-hub` 的 `publish-npm.yml`，允许 `npm publish`，环境名留空。首次配置需要包维护者通过 npm 双重验证，后续工作流使用 OIDC 获取短期凭证。可用新版 npm 的 `npm trust list <包名>` 查看授权。
+
+将两个包的版本号与要推送的标签对齐，更新锁文件，提交代码、文档和构建产物，确认 `npm test` 通过后执行以下命令。
 
 ```powershell
-npm login
-npm publish --workspace pi-action-hub --access public
+$version = node -p "require('./packages/dsh/package.json').version"
+git tag -a "v$version" -m "Action Hub $version"
+git push --atomic origin main "v$version"
 ```
 
-### DSH
+推送 `v*` 标签会触发 [publish-npm](.github/workflows/publish-npm.yml)。工作流先核对两个包的版本，构建并测试，再逐个发布和检查 npm 公开版本。普通分支推送不会触发发布。
 
-先发布 npm 包：
+在 GitHub Actions 手动运行时可以选择单个包或两个包，默认仅试运行。勾选 `publish` 后才会正式上传。重跑时会跳过已经公开的版本。如果发布后仍查不到版本，先检查 npm 是否要求审批暂存包。
 
-```powershell
-npm login
-npm publish --workspace dsh-action-hub --access public
-```
+### DSH 插件市场
 
 DSH 插件市场条目指向本仓库的 `packages/dsh`，并优先使用 npm：
 
@@ -207,7 +209,7 @@ Copy-Item dsh-action-hub-0.2.0.tgz dsh-action-hub.tgz
 - `releases/latest/download/dsh-action-hub.tgz` 返回 200；
 - 包内 README、`dist` 产物来自同一个 docs 冻结后的 commit。
 
-在 GitHub Actions 手动运行 `publish-npm` 工作流。默认仅试运行，检查输出后勾选 `publish` 正式发布。GitHub Release 的资产单独上传。先冻结文档和代码，再执行 `build` / `pack`，避免包内 README 落后于 main。
+GitHub Release 的资产单独上传。先冻结文档和代码，再执行 `build` / `pack`，避免包内 README 落后于 main。
 
 Release 说明至少包含：
 

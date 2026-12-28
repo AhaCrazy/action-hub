@@ -1,6 +1,9 @@
 name: publish-npm
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       package:
@@ -30,6 +33,18 @@ jobs:
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - name: Check both package versions against the tag
+        if: github.ref_type == 'tag'
+        run: |
+          for adapter in dsh pi; do
+            version=$(node -p "require('./packages/$adapter/package.json').version")
+            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match $adapter-action-hub@$version"
+              exit 1
+            fi
+          done
 
       - name: Use current npm CLI
         run: npm install -g npm@latest
@@ -42,10 +57,36 @@ jobs:
           npm run build
           npm test
 
-      - name: Publish dsh-action-hub
-        if: inputs.package == 'both' || inputs.package == 'dsh-action-hub'
-        run: npm publish --workspace dsh-action-hub --access public --provenance --dry-run=${{ !inputs.publish }}
+      - name: Publish and verify npm packages
+        env:
+          SELECTED: ${{ inputs.package || 'both' }}
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+        run: |
+          for adapter in dsh pi; do
+            package="$adapter-action-hub"
+            if [[ "$SELECTED" != both && "$SELECTED" != "$package" ]]; then continue; fi
+            if [[ "$PUBLISH" != true ]]; then
+              npm publish --workspace "$package" --access public --provenance --dry-run
+              continue
+            fi
 
-      - name: Publish pi-action-hub
-        if: inputs.package == 'both' || inputs.package == 'pi-action-hub'
-        run: npm publish --workspace pi-action-hub --access public --provenance --dry-run=${{ !inputs.publish }}
+            version=$(node -p "require('./packages/$adapter/package.json').version")
+            url="https://registry.npmjs.org/$package/$version"
+            status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$url")
+            case "$status" in
+              200) echo "$package@$version is already public; skipping."; continue ;;
+              404) npm publish --workspace "$package" --access public --provenance ;;
+              *) echo "::error::Registry check failed for $package@$version (HTTP $status)"; exit 1 ;;
+            esac
+
+            # Allow time for the public registry to reflect the new version.
+            for attempt in {1..24}; do
+              if curl -fsS --max-time 15 "$url" -o /dev/null; then
+                echo "$package@$version is public."
+                continue 2
+              fi
+              sleep 5
+            done
+            echo "::error::$package@$version is not public. Check npm staging before retrying."
+            exit 1
+          done
